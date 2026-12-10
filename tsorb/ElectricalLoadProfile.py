@@ -5,6 +5,11 @@ from tsorb.LoadModel import LightingModel
 import numpy as np
 import pandas as pd
 
+# Heat given off per occupant in W, while active and while present but inactive. The values are the ones tsib
+# uses for its internal gains (tsib/buildingmodel.py, after the master's thesis of Cheng Feng).
+OCC_ACTIVE_HEAT_GAIN = 150.0
+OCC_NOT_ACTIVE_HEAT_GAIN = 100.0
+
 
 class ElectricalLoadProfile(object):
     def __init__(
@@ -218,16 +223,16 @@ class ElectricalLoadProfile(object):
         # Loop through every day
         for ii, day in enumerate(days):
             # Differentiate between weekday or weekendday
-            if day.dayofweek in (5, 6):
+            if day.day_of_week in (5, 6):
                 day_of_week = "we"
             else:
                 day_of_week = "wd"
 
             # calculate dynamic factor for seasonal correction
-            f = sum(coeff * (day.dayofyear ** pot) for pot, coeff in enumerate(z[::-1]))
+            f = sum(coeff * (day.day_of_year ** pot) for pot, coeff in enumerate(z[::-1]))
 
             # start the run function for the given day
-            self.run(year, day_of_week, day_in_year=day.dayofyear)
+            self.run(year, day_of_week, day_in_year=day.day_of_year)
             # Save the total_consumption in the totalLoad
             self.total_load[1440 * ii : 1440 * (ii + 1)] = self.total_consumption * f
             self.app_heat_gain[1440 * ii : 1440 * (ii + 1)] = self.total_heat_gain * f
@@ -270,8 +275,9 @@ class ElectricalLoadProfile(object):
     def get_rescheduled_profiles(self, year):
         """
         Gets the relevant profiles (total load, appHeatGain, occActive,
-        occNotActive), reschedules them to the frequencies and returns them
-        as pandas.DataFrame
+        occNotActive, occHeatGain, all in W except the occupant counts),
+        reschedules them to the frequencies and returns them as
+        pandas.DataFrame
         """
         if not self._simulated == year:
             self.run_for_year(year)
@@ -369,6 +375,14 @@ class ElectricalLoadProfile(object):
                     .resample(self.freq)
                     .ffill()
                 )
+
+            # The occupancy holds for its whole 10 minutes, so the heat gain is formed per minute and resampled like
+            # the appliance heat gain: the mean keeps its energy.
+            occ_heat_gain = np.repeat(
+                OCC_ACTIVE_HEAT_GAIN * self.occ_active + OCC_NOT_ACTIVE_HEAT_GAIN * self.occ_not_active, 10
+            )
+            occ_heat_gain = pd.Series(occ_heat_gain, index=index_1).resample(self.freq)
+            profiles["OccHeatGain"] = occ_heat_gain.mean() if self.resample_mean else occ_heat_gain.ffill()
 
             if self.get_hot_water:
                 hot_water = pd.Series(self.hotWater, index=index_1).resample(self.freq)

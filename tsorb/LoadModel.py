@@ -419,7 +419,7 @@ class LightingModel(object):
         else:
             # Get TRY-irradiance Data for the given day
             irradiance_data = self._irradiance[
-                (self._irradiance.index.dayofyear == day_in_year) & (self._irradiance.index.year == year)
+                (self._irradiance.index.day_of_year == day_in_year) & (self._irradiance.index.year == year)
             ].values
         if not irradiance_data.size:
             raise ValueError(
